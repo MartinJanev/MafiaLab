@@ -108,6 +108,16 @@ def test_cache_survives_reopen(tmp_path):
     )
 
 
+def test_a_broken_cache_file_is_set_aside(tmp_path):
+    path = tmp_path / "c.sqlite"
+    path.write_bytes(b"SQLite format 3\x00" + b"\xff" * 200)
+    client = ManagedClient(FakeLLM(["x"]), cache=DiskCache(path))
+    assert client.complete(LLMRequest.from_prompt("q")).text == "x"
+    assert (tmp_path / "c.sqlite.corrupt").exists()
+    fresh = ManagedClient(FakeLLM([]), cache=DiskCache(path))  # the new file holds the reply
+    assert fresh.complete(LLMRequest.from_prompt("q")).text == "x"
+
+
 def test_cache_misses_when_the_models_settings_change(tmp_path):
     calls = []
 
