@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 import threading
 import time
 from pathlib import Path
@@ -15,6 +16,17 @@ class DiskCache:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        try:
+            self._open()
+        except sqlite3.DatabaseError:
+            # the cache only saves calls, so a broken file is set aside instead of stopping the run
+            self._conn.close()
+            broken = self.path.with_name(self.path.name + ".corrupt")
+            self.path.replace(broken)
+            print(f"Reply cache {self.path} is unreadable; moved it to {broken}", file=sys.stderr)
+            self._open()
+
+    def _open(self) -> None:
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS responses ("
