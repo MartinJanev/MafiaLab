@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import time
 from typing import Any
 
@@ -187,6 +188,8 @@ class AnthropicClient(_HTTPClient):
 
 class OllamaClient(_HTTPClient):
     provider = "ollama"
+    # the widest num_ctx this client has asked for, 0 while the server's window was enough
+    _num_ctx = 0
 
     def complete(self, request: LLMRequest) -> LLMResponse:
         started = time.monotonic()
@@ -199,10 +202,16 @@ class OllamaClient(_HTTPClient):
         if params.get("seed") is not None:
             options["seed"] = params["seed"]
         if "num_ctx" not in options:
-            # Ollama silently truncates prompts beyond its context window (4096 by default)
+            # Ollama silently truncates prompts beyond its context window (4096 unless the
+            # server sets OLLAMA_CONTEXT_LENGTH). A num_ctx other than the loaded one makes
+            # Ollama reload the model, so only ask for more when the prompt needs it, and once
+            # widened keep the wider window: switching back and forth reloads it every time.
+            window = max(int(os.environ.get("OLLAMA_CONTEXT_LENGTH") or 4096), self._num_ctx)
             need = len(request.prompt_text()) // 3 + (params.get("max_tokens") or 0)
-            if need > 4096:
-                options["num_ctx"] = -(-need // 2048) * 2048
+            if need > window:
+                self._num_ctx = -(-need // 2048) * 2048
+            if self._num_ctx:
+                options["num_ctx"] = self._num_ctx
         body: dict[str, Any] = {
             "model": self.model,
             "messages": [m.model_dump() for m in request.messages],

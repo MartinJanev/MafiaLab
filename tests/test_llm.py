@@ -262,7 +262,8 @@ def test_anthropic_client_prompt_cache_marker():
     assert resp.usage.cached_input_tokens == 900 and resp.usage.input_tokens == 950
 
 
-def test_ollama_widens_num_ctx_for_long_prompts():
+def test_ollama_widens_num_ctx_for_long_prompts(monkeypatch):
+    monkeypatch.delenv("OLLAMA_CONTEXT_LENGTH", raising=False)
     bodies = []
 
     def handler(request):
@@ -283,6 +284,15 @@ def test_ollama_widens_num_ctx_for_long_prompts():
     assert "num_ctx" not in bodies[0]["options"]
     assert bodies[1]["options"]["num_ctx"] == 10240  # 30000 / 3 + 5, rounded up to 2048s
     assert bodies[2]["options"]["num_ctx"] == 8192
+    # once widened, short prompts keep the wide window instead of reloading the model
+    wide = client()
+    wide.complete(LLMRequest.from_prompt("x" * 30000))
+    wide.complete(LLMRequest.from_prompt("short"))
+    assert bodies[4]["options"]["num_ctx"] == 10240
+    # a server whose window is already wide enough keeps its loaded model
+    monkeypatch.setenv("OLLAMA_CONTEXT_LENGTH", "16384")
+    client().complete(LLMRequest.from_prompt("x" * 30000))
+    assert "num_ctx" not in bodies[5]["options"]
 
 
 def test_ollama_client_options():
