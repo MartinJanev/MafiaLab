@@ -11,12 +11,13 @@ PAGE = Path(__file__).with_name("viewer.html")
 def index(games_dir: Path) -> list[dict]:
     """
     List every saved game under a folder with its winner, for the viewer's game list.
-    :param games_dir: Folder with players-N/lineup/seed-XXXX.json logs.
+    :param games_dir: Folder with players-N/lineup/seed-XXXX.json logs, at any depth
+        (games, cluster games, experiment arms).
     :return: One entry per game: path relative to the folder, winner and reason.
     """
     games = []
     # reads every log on each request (about 0.3 s for 2000 games), so the list is always fresh
-    for path in sorted(games_dir.glob("players-*/*/seed-*.json")):
+    for path in sorted(games_dir.glob("**/players-*/*/seed-*.json")):
         try:
             outcome = json.loads(path.read_text(encoding="utf-8"))["outcome"]
         except (OSError, ValueError, KeyError):
