@@ -16,3 +16,15 @@ def test_index_lists_games_with_winner_and_skips_broken_logs(tmp_path):
 
     assert index(tmp_path) == [{"path": "players-4/M_a__D_b__V_c/seed-0001.json", **outcome}]
     assert PAGE.exists()
+
+
+def test_index_finds_games_in_nested_folders(tmp_path):
+    outcome = {"winner": "mafia", "reason": "x"}
+    for sub in ("games/players-6/L", "cluster/experiments/chat/players-6/arm"):
+        (tmp_path / sub).mkdir(parents=True)
+        (tmp_path / sub / "seed-0001.json").write_text(json.dumps({"outcome": outcome}))
+
+    assert [g["path"] for g in index(tmp_path)] == [
+        "cluster/experiments/chat/players-6/arm/seed-0001.json",
+        "games/players-6/L/seed-0001.json",
+    ]

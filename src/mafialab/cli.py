@@ -361,7 +361,10 @@ def experiment_summary(
 
 @app.command()
 def view(
-    out_dir: Path | None = typer.Option(None, help="Where the logs are (default: data/games)."),
+    out_dir: Path | None = typer.Option(
+        None,
+        help="Folder searched for logs at any depth (default: data, so laptop, cluster and experiment games).",
+    ),
     port: int = typer.Option(8765, help="Port on 127.0.0.1."),
     browser: bool = typer.Option(True, help="Open the page in the default browser."),
 ) -> None:
@@ -372,7 +375,7 @@ def view(
     from mafialab import paths
     from mafialab.web.viewer import serve
 
-    server = serve(out_dir or paths.repo_root() / "data" / "games", port)
+    server = serve(out_dir or paths.repo_root() / "data", port)
     url = f"http://127.0.0.1:{server.server_port}/"
     typer.echo(f"Viewer at {url} (Ctrl+C to stop)")
     if browser:

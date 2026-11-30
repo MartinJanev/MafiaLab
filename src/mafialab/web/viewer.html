@@ -113,11 +113,20 @@ function lineupLabel(dir) {
   }).join(" · ");
 }
 
+// "cluster/games/players-6/<lineup>/seed-0001.json" -> "cluster/games/players-6"
+const setOf = (path) => path.split("/").slice(0, -2).join("/");
+
+// "cluster/games/players-6" -> "cluster games · 6 players"
+function setLabel(set) {
+  const parts = set.split("/"), n = parts.pop().replace("players-", "");
+  return `${parts.join(" ") || "games"} · ${n} players`;
+}
+
 function renderList() {
   const q = $("#q").value.trim().toLowerCase(), size = $("#size").value, win = $("#winner").value;
   const groups = new Map();
   for (const g of games) {
-    const [sz, lineup] = g.path.split("/");
+    const [sz, lineup] = [setOf(g.path), g.path.split("/").at(-2)];
     if (sz !== size || (win && g.winner !== win) || (q && !lineup.toLowerCase().includes(q))) continue;
     if (!groups.has(lineup)) groups.set(lineup, []);
     groups.get(lineup).push(g);
@@ -231,11 +240,13 @@ window.onhashchange = () => show(location.hash.slice(1));
 
 fetch("index.json").then((r) => r.json()).then((list) => {
   games = list;
-  const sizes = [...new Set(list.map((g) => g.path.split("/")[0]))]
-    .sort((a, b) => a.match(/\d+/)[0] - b.match(/\d+/)[0]);
-  $("#size").innerHTML = sizes.map((s) => `<option value="${s}">${s.replace("players-", "")} players</option>`).join("");
+  const num = (s) => +(s.split("/").at(-1).match(/\d+/) || [0])[0];
+  const parent = (s) => s.replace(/[^/]*$/, "");
+  const sets = [...new Set(list.map((g) => setOf(g.path)))]
+    .sort((a, b) => parent(a).localeCompare(parent(b)) || num(a) - num(b));
+  $("#size").innerHTML = sets.map((s) => `<option value="${esc(s)}">${esc(setLabel(s))}</option>`).join("");
   const current = location.hash.slice(1);
-  if (current) $("#size").value = current.split("/")[0];
+  if (current) $("#size").value = setOf(current);
   renderList();
   show(current);
 });
