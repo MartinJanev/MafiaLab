@@ -382,7 +382,7 @@ def test_unknown_style_or_role_is_rejected():
 
 
 def test_styles_are_listed_in_file_order():
-    assert STYLES == ("aggressive", "cautious", "analytical")
+    assert STYLES[:3] == ("aggressive", "cautious", "analytical") and len(STYLES) == 12
 
 
 def test_no_chat_skips_the_mafia_chat():

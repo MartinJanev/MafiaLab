@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,44 @@ def wins(
     return sum(log.outcome.winner == side for log in logs), len(logs)
 
 
+def paired(
+    out_dir: str | Path, name: str, players: int, model: str, label: str, base: str, side: str
+) -> tuple[int, int]:
+    """
+    Compare two arms game by game. Arms of one model share their seeds, and a seed deals the same
+    roles in every arm, so the games of one seed differ only in the arm's setting.
+    :param side: "mafia" or "town".
+    :return: (seeds the side won only in label, seeds it won only in base), over the seeds both
+        arms have.
+    """
+
+    def won(lab: str) -> dict[int, bool]:
+        return {
+            log.seeds["game"]: log.outcome.winner == side
+            for log in _logs(arm_dir(out_dir, name, players, model, lab))
+        }
+
+    a, b = won(label), won(base)
+    seeds = a.keys() & b.keys()
+    return sum(a[s] and not b[s] for s in seeds), sum(b[s] and not a[s] for s in seeds)
+
+
+def sign_test(a: int, b: int) -> float:
+    """
+    Exact two-sided sign test (McNemar's test) on the two counts of discordant seeds: how likely
+    a split at least this uneven is if both arms win equally often.
+    """
+    n = a + b
+    if not n:
+        return 1.0
+    tail = sum(math.comb(n, k) for k in range(min(a, b) + 1)) / 2**n
+    return min(1.0, 2 * tail)
+
+
+def _paired_cell(a: int, b: int) -> str:
+    return f"{a}:{b} p={sign_test(a, b):.2f}"
+
+
 def split_rate(out_dir: str | Path, players: int, model: str, label: str) -> tuple[int, int]:
     """
     How often the mafia disagreed on the kill in one arm of the chat experiment. Nights where a
@@ -139,26 +178,88 @@ def summary(name: str, cfg: dict[str, Any], out_dir: str | Path) -> str:
     c = cfg[name]
     n = c["players"]
     lines = [
-        "Cells: wins/games, posterior win rate ± sd. Δ: difference to the baseline in points ± sd."
+        "Cells: wins/games, posterior win rate ± sd. Δ: difference to the baseline in points ± sd.",
+        "Paired a:b: seeds the side won only in this arm : only in the baseline (same seeds deal",
+        "the same roles), p: exact two-sided sign test.",
     ]
-    for m in c["models"]:
-        if name == "chat":
-            lines += ["", f"Mafia chat, {m}: mafia wins", f"{'':<9}{'mafia wins':<26}split nights"]
+    if name == "chat":
+        total = {"chat": [0, 0], "no-chat": [0, 0], "paired": [0, 0]}
+        for m in c["models"]:
+            lines += ["", f"Mafia chat, {m}: mafia wins"]
+            lines.append(f"{'':<9}{'mafia wins':<26}{'split nights':<14}paired")
             base = wins(out_dir, name, n, m, "chat", "mafia")
             for label in ("chat", "no-chat"):
                 w = wins(out_dir, name, n, m, label, "mafia")
+                total[label] = [x + y for x, y in zip(total[label], w, strict=True)]
                 s, t = split_rate(out_dir, n, m, label)
                 cell = _cell(*w, base if label == "no-chat" else None)
-                lines.append(f"{label:<9}{cell:<26}{f'{s}/{t}' if t else '-'}")
-            continue
-        styles = c["styles"]
-        lines += ["", f"Personality, {m}: win rate of the tested role's side"]
-        lines.append(f"{'':<11}{'none':<14}" + "".join(f"{s:<28}" for s in styles))
-        for role in composition(n):
-            side = "mafia" if role == "mafioso" else "town"
-            base = wins(out_dir, name, n, m, "none", side)
-            row = [_cell(*base)] + [
-                _cell(*wins(out_dir, name, n, m, f"{role}-{s}", side), base) for s in styles
-            ]
-            lines.append(f"{role:<11}{row[0]:<14}" + "".join(f"{x:<28}" for x in row[1:]))
+                pair = ""
+                if label == "no-chat":
+                    ab = paired(out_dir, name, n, m, label, "chat", "mafia")
+                    total["paired"] = [x + y for x, y in zip(total["paired"], ab, strict=True)]
+                    pair = _paired_cell(*ab)
+                lines.append(f"{label:<9}{cell:<26}{f'{s}/{t}' if t else '-':<14}{pair}")
+        if len(c["models"]) > 1:
+            lines += ["", "Mafia chat, all models: mafia wins", f"{'':<9}{'mafia wins':<26}paired"]
+            lines.append(f"{'chat':<9}{_cell(*total['chat'])}")
+            pooled = _cell(*total["no-chat"], tuple(total["chat"]))
+            lines.append(f"{'no-chat':<9}{pooled:<26}{_paired_cell(*total['paired'])}")
+        return "\n".join(lines).rstrip()
+    styles = c["styles"]
+    roles = list(composition(n))
+    for m in c["models"]:
+        lines += ["", f"Personality, {m}: win rate of the styled role's side (rows: style)"]
+        lines.append(f"{'':<16}" + "".join(f"{r:<24}" for r in roles))
+        base = {r: wins(out_dir, name, n, m, "none", _side(r)) for r in roles}
+        got = {
+            (s, r): wins(out_dir, name, n, m, f"{r}-{s}", _side(r)) for s in styles for r in roles
+        }
+        lines.append(f"{'none':<16}" + "".join(f"{_cell(*base[r]):<24}" for r in roles))
+        for s in styles:
+            lines.append(f"{s:<16}" + "".join(f"{_cell(*got[s, r], base[r]):<24}" for r in roles))
+        pooled = {r: [sum(got[s, r][i] for s in styles) for i in (0, 1)] for r in roles}
+        lines.append(
+            f"{'any style':<16}" + "".join(f"{_cell(*pooled[r], base[r]):<24}" for r in roles)
+        )
+        # only arms with games and a baseline count as tests
+        pairs = {
+            (s, r): paired(out_dir, name, n, m, f"{r}-{s}", "none", _side(r))
+            for s in styles
+            for r in roles
+            if got[s, r][1] and base[r][1]
+        }
+        lines += ["", f"Personality, {m}: paired against none (rows: style)"]
+        lines.append(f"{'':<16}" + "".join(f"{r:<16}" for r in roles))
+        for s in styles:
+            cells = [_paired_cell(*pairs[s, r]) if (s, r) in pairs else "-" for r in roles]
+            lines.append(f"{s:<16}" + "".join(f"{x:<16}" for x in cells))
+        adjusted = dict(zip(pairs, holm([sign_test(*ab) for ab in pairs.values()]), strict=True))
+        lines += ["", f"Best style per role (a screen over {len(pairs)} tests; Holm-adjusted p)"]
+        for r in roles:
+            best = max(styles, key=lambda s: got[s, r][0] / got[s, r][1] if got[s, r][1] else -1)
+            w, g = got[best, r]
+            if (best, r) in pairs:
+                ab = pairs[best, r]
+                lines.append(
+                    f"{r:<11}{best:<16}{w}/{g} against {base[r][0]}/{base[r][1]}, "
+                    f"{_paired_cell(*ab)}, Holm p={adjusted[best, r]:.2f}"
+                )
     return "\n".join(lines).rstrip()
+
+
+def _side(role: str) -> str:
+    return "mafia" if role == "mafioso" else "town"
+
+
+def holm(ps: list[float]) -> list[float]:
+    """
+    Holm's step-down adjustment of p-values for testing several hypotheses at once, in the
+    order given.
+    """
+    order = sorted(range(len(ps)), key=ps.__getitem__)
+    out = [0.0] * len(ps)
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, (len(ps) - rank) * ps[i]))
+        out[i] = running
+    return out
