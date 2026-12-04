@@ -124,6 +124,26 @@ def test_unparseable_replies_mean_silence_and_random_votes():
     assert all(v.fallback and v.target != v.voter for v in log.votes)
     assert "remained silent." in llm.calls[-1].prompt_text()
     assert log.messages[0].turn == {"reply": "Hmm, let me think."}
+    assert log.votes[0].turn == {
+        "reply": "Hmm, let me think.",
+        "retry": {"reply": "Hmm, let me think."},
+    }
+
+
+def test_a_vote_that_is_not_a_name_is_asked_once_more():
+    # the first vote reply is more discussion, the retry gives the name
+    def respond(request):
+        prompt = request.prompt_text()
+        if "#VOTING TIME:" not in prompt and "#NIGHT" not in prompt:
+            return '"Hello."'
+        if "did not start with a name" not in prompt:
+            return '"We need to look at who is pushing a narrative."'
+        return re.search(r"from: (\w+)", prompt)[1]
+
+    log = play_game(dict.fromkeys(ROLES, FakeLLM(respond)), seed=1)
+    assert log.votes and not any(v.fallback for v in log.votes)
+    assert not any(a.fallback for a in log.night_actions if a.turn)
+    assert all(v.turn["retry"]["reply"] == v.target for v in log.votes)
 
 
 def test_engine_log_round_trips(tmp_path):
@@ -151,7 +171,8 @@ def test_a_halted_game_leaves_nothing_in_the_cache(tmp_path):
     assert cache._conn.execute("SELECT COUNT(*) FROM responses").fetchone() == (0,)
     finishing = ManagedClient(FakeLLM(default='"Hi."', model="m"), cache=cache)
     play_game(dict.fromkeys(ROLES, finishing), seed=4)
-    assert cache._conn.execute("SELECT COUNT(*) FROM responses").fetchone() == (11,)
+    # 11 turns, and the 5 picks are asked twice since "Hi." is not a name
+    assert cache._conn.execute("SELECT COUNT(*) FROM responses").fetchone() == (16,)
 
 
 def test_four_player_first_night_is_played_by_the_models():

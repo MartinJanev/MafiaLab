@@ -144,6 +144,22 @@ def play_game(
             )
         return response.text, turn
 
+    def ask_name(
+        name: str, action: str, kind: str, day: int, candidates: list[str]
+    ) -> tuple[str | None, dict]:
+        """
+        Ask for a vote or night target. A reply that doesn't start with a candidate is asked
+        once more with a reminder in front of the same instruction; the second reply is kept in
+        the turn under "retry".
+        :return: The chosen name, or None if neither reply named a candidate, and the turn.
+        """
+        reply, turn = ask(name, action, kind, day)
+        target = parse_vote(reply, candidates)
+        if target is None:
+            reply, turn["retry"] = ask(name, line("retry_name") + "\n" + action, kind, day)
+            target = parse_vote(reply, candidates)
+        return target, turn
+
     def run_day(day: int) -> str:
         """
         One day: everyone alive talks for a few rounds in a random order, then everyone votes
@@ -177,8 +193,7 @@ def play_game(
         # votes are blind, nobody sees the others' votes until everyone has voted
         for voter in alive:
             candidates = [n for n in alive if n != voter]
-            reply, turn = ask(voter, voting_action(candidates), "vote", day)
-            target = parse_vote(reply, candidates)
+            target, turn = ask_name(voter, voting_action(candidates), "vote", day, candidates)
             day_votes.append(
                 Vote(
                     day=day,
@@ -218,12 +233,12 @@ def play_game(
         :param actor: The player acting.
         :param night: The night number.
         :param action: "investigate", "protect" or "kill"; it is written into the prompt.
-        :param candidates: Who they may pick. A reply that doesn't start with one of these names
-            gets a random pick instead.
+        :param candidates: Who they may pick. If neither the reply nor the retry starts with one
+            of these names, the pick is random.
         :return: The chosen target.
         """
-        reply, turn = ask(actor, night_action(night, action, candidates), action, night)
-        target = parse_vote(reply, candidates)
+        prompt = night_action(night, action, candidates)
+        target, turn = ask_name(actor, prompt, action, night, candidates)
         night_actions.append(
             NightAction(
                 night=night,
