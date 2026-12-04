@@ -26,9 +26,12 @@ case ${1:-} in
     ;;
   pull)
     mkdir -p data/cluster/logs
-    ssh "$HOST" "cd $REMOTE/data && tar -c \$(ls -d games experiments 2>/dev/null)" \
-      | tar -x -C data/cluster
-    ssh "$HOST" "cd ABS/results && tar -c ." | tar -x -C data/cluster/logs
+    # rsync copies only new or grown files, compressed; the three copies share one ssh login
+    SSH="ssh -o ControlMaster=auto -o ControlPath=/tmp/mafialab-ssh-%C -o ControlPersist=60"
+    for dir in games experiments; do
+      rsync -az -e "$SSH" "$HOST:$REMOTE/data/$dir" data/cluster/
+    done
+    rsync -az -e "$SSH" "$HOST:ABS/results/" data/cluster/logs/
     echo "Pulled the cluster's games into data/cluster/ and its job logs into data/cluster/logs/"
     ;;
   *)

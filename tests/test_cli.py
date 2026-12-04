@@ -59,8 +59,8 @@ def test_play_runs_and_saves_a_replayable_log(tmp_path, monkeypatch):
     log = load_game(folder / "seed-0003.json")
     assert log.seeds == {"game": 3} and {p.model for p in log.players} == {"fake"}
     turns = folder / "seed-0003" / "turns"
-    assert len(list(turns.glob("*_response.json"))) == 11
-    assert log.messages[0].turn["files"]["response_file"] == "turns/03_discussion_" + (
+    assert len(list(turns.glob("*_response.json"))) == 16  # 11 turns, 5 picks asked again
+    assert log.messages[0].turn["files"]["response_file"] == "turns/05_discussion_" + (
         log.messages[0].speaker.lower() + "_response.json"
     )
 
