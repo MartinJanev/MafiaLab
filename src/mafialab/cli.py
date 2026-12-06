@@ -281,6 +281,28 @@ def summary(
     typer.echo("\n")
 
 
+@app.command()
+def metrics(
+    config: Path | None = typer.Option(
+        None, help="Tournament config (default: configs/tournament.yaml)."
+    ),
+    out_dir: Path | None = typer.Option(None, help="Where the logs are (default: data/games)."),
+    players: int | None = typer.Option(None, help="Players per game (default: from the config)."),
+) -> None:
+    """
+    Print per-role metrics of the tested models: vote accuracy, what the detective found and
+    whether the town acted on it, doctor saves, mafia survival and mafia agreement.
+    """
+    from mafialab import paths
+    from mafialab.metrics import tournament_tables
+    from mafialab.tournament import load_config
+
+    cfg = load_config(config)
+    players = _check_players(cfg.get("players", 4) if players is None else players)
+    out_dir = out_dir or paths.repo_root() / "data" / "games"
+    typer.echo(tournament_tables(out_dir, cfg["models"], cfg["backgrounds"], players))
+
+
 def _experiment_cfg(name: str, config: Path | None) -> dict:
     """
     Load the experiments config; stop with a clear error if it lacks the block or has bad players.
@@ -333,6 +355,32 @@ def experiment_run(
         progress=(lambda line: typer.echo(line, err=True)) if live else None,
     )
     typer.echo(f"Played {played} games over {len(arms(name, cfg))} arms.")
+
+
+@experiment_app.command("metrics")
+def experiment_metrics(
+    name: str = typer.Argument(..., help="personality or chat."),
+    config: Path | None = typer.Option(
+        None, help="Experiments config (default: configs/experiments.yaml)."
+    ),
+    out_dir: Path | None = typer.Option(
+        None, help="Where the logs are (default: data/experiments)."
+    ),
+) -> None:
+    """Print the per-role metrics of every arm, over all seats."""
+    from mafialab import paths
+    from mafialab.experiments import _logs, arm_dir, arms
+    from mafialab.metrics import arm_table
+
+    _check_experiment(name)
+    cfg = _experiment_cfg(name, config)
+    out_dir = out_dir or paths.repo_root() / "data" / "experiments"
+    players = cfg[name]["players"]
+    rows = [
+        (f"{m}__{label}", _logs(arm_dir(out_dir, name, players, m, label)))
+        for m, label, _ in arms(name, cfg)
+    ]
+    typer.echo(arm_table(rows))
 
 
 @experiment_app.command("summary")
