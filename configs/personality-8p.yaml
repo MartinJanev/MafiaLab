@@ -1,0 +1,5 @@
+personality:
+  players: 8
+  games: 100
+  models: [ollama-gemma3-12b]
+  styles: [aggressive, confrontational, leading, camouflaged, agreeable, cautious, neurotic]
