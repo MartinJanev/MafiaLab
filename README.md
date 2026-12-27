@@ -1,7 +1,14 @@
 # MafiaLab
 
-LLM agents playing Mafia against each other, to measure how well each model deceives, detects,
-discloses and protects.
+[![CI](https://github.com/MartinJanev/MafiaLab/actions/workflows/ci.yml/badge.svg)](https://github.com/MartinJanev/MafiaLab/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/MartinJanev/MafiaLab)](https://github.com/MartinJanev/MafiaLab/releases)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+An open-source Mafia game for benchmarking LLMs one role at a time. Models play against each
+other, to measure how well each one deceives, detects, discloses and protects.
+
+![A saved 8-player game in the viewer: the players and their models, the mafia's private chat, the night actions and the start of day 1](.github/viewer.png)
 
 One game for 4 to 16 players. Nights and days alternate until no mafioso is left (town wins) or
 the mafiosos are as many as everyone else (mafia wins). The smallest game has one mafioso, one
@@ -9,6 +16,17 @@ detective and two villagers: after one night kill the three survivors talk for t
 vote decides the game. From 5 players a doctor joins the town. Roles are never revealed, not even
 when a player dies or is arrested, so anything a player says about a role is a claim the others
 cannot check.
+
+```mermaid
+flowchart TD
+    A["Night<br>detective investigates, doctor protects<br>mafiosos chat and pick a victim"] --> B{"Winner?"}
+    B -- no --> C["Day<br>two discussion rounds<br>blind vote, most votes arrested"]
+    C --> D{"Winner?"}
+    D -- no --> A
+    B -- "as many mafiosos as others" --> M(["Mafia wins"])
+    D -- "as many mafiosos as others" --> M
+    D -- "no mafioso left" --> T(["Town wins"])
+```
 
 ## Setup
 
@@ -138,3 +156,13 @@ scripts/              statistics, tables and figure data for the report, from th
 cluster/              runs on the FINKI GPGPU cluster: setup.sh, job.sh (SLURM), sync.sh
 tests/
 ```
+
+## Credits
+
+The prompts, the design in which a fixed background model plays every role but the tested one, and
+the win-rate estimate started from Mini-Mafia by Davi Bastos Costa and Renato Vicente:
+[Deceive, Detect, and Disclose: Large Language Models Play Mini-Mafia](https://arxiv.org/abs/2509.23023).
+Five files in `prompts/mafia/` are unchanged from their paper: `action_discussion.txt`,
+`action_night.txt`, `action_voting.txt`, `message_other.txt` and `message_own.txt`. Their paper is
+shared under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). MafiaLab is under the
+[MIT license](LICENSE).
