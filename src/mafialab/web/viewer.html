@@ -17,13 +17,14 @@
   .filters { padding: 12px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
   .filters input, .filters select { width: 100%; padding: 6px 8px; border: 1px solid var(--line);
                                     border-radius: 6px; font: inherit; background: #fff; }
-  .filters .row { display: flex; gap: 8px; }
+  .filters .row { display: grid; gap: 8px; }
   #count { color: var(--muted); font-size: 12px; }
   #list { overflow: auto; flex: 1; padding: 4px 0; }
   details { border-bottom: 1px solid var(--line); }
   summary { padding: 8px 12px; cursor: pointer; font-size: 12.5px; list-style: none; }
   summary:hover { background: #fafaf8; }
   summary .lineup { display: block; }
+  .lineup b, header h1 b { white-space: nowrap; }
   summary .tally { color: var(--muted); font-size: 11.5px; }
   .seeds { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 10px; }
   .seed { border: 0; border-radius: 4px; padding: 2px 6px; font: 11.5px ui-monospace, monospace;
@@ -33,8 +34,9 @@
   main { overflow: auto; padding: 24px 32px 80px; }
   main > * { max-width: 860px; margin-left: auto; margin-right: auto; }
   .empty { color: var(--muted); margin-top: 20vh; text-align: center; }
-  header h1 { font-size: 20px; margin: 0 0 4px; }
+  header h1 { font-size: 20px; font-weight: 400; margin: 0 0 4px; }
   header .meta { color: var(--muted); font-size: 12.5px; }
+  header .meta a { color: inherit; }
   .banner { margin: 14px auto; padding: 10px 14px; border-radius: 8px; color: #fff; font-weight: 600; }
   .banner.town { background: var(--town); } .banner.mafia { background: var(--mafia); }
   .banner span { font-weight: 400; opacity: .9; }
@@ -83,7 +85,7 @@
 <body>
 <aside>
   <div class="filters">
-    <input id="q" placeholder="Filter lineups, e.g. llama3.1 or M_ollama-gemma">
+    <input id="q" placeholder="Filter lineups, e.g. mafia gemma3">
     <div class="row">
       <select id="size"></select>
       <select id="winner">
@@ -101,33 +103,57 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 const short = (m) => (m || "?").replace(/^ollama-/, "");
-const ROLES = {M: "mafioso", D: "detective", Doc: "doctor", V: "villagers"};
-let games = [];
+const ROLES = {M: "mafia", Doc: "doctor", D: "detective", V: "villagers"};
+const ARMS = {none: "no play style", chat: "with mafia chat", "no-chat": "no mafia chat"};
 
-// "M_a+b__D_c__V_d" -> "mafioso a, b · detective c · villagers d"
-function lineupLabel(dir) {
+// "M_a+b__D_c__V_d" -> [["mafia", "a, b"], ["detective", "c"], ["villagers", "d"]]
+// "a__mafioso-cautious" (experiment arm) -> [["everyone", "a"], ["cautious mafioso", ""]]
+function lineupParts(dir) {
+  if (!dir.startsWith("M_")) {
+    const [model, arm = ""] = dir.split("__");
+    return [["everyone", short(model)], [ARMS[arm] || arm.split("-").reverse().join(" "), ""]];
+  }
   return dir.split("__").map((part) => {
-    if (!part.includes("_")) return esc(part);
-    const [key, models] = [part.slice(0, part.indexOf("_")), part.slice(part.indexOf("_") + 1)];
-    return `${ROLES[key] || key} <b>${models.split("+").map(short).join(", ")}</b>`;
-  }).join(" · ");
+    const i = part.indexOf("_"), key = part.slice(0, i);
+    return [ROLES[key] || key, part.slice(i + 1).split("+").map(short).join(", ")];
+  });
 }
+
+// when at most one role has a different model: [[that role, its model], ["everyone else", the other model]]
+function shorten(parts) {
+  const same = (model) => parts.filter((p) => p[1] === model).length;
+  const common = parts.map((p) => p[1]).find((m) => same(m) > 1 && same(m) >= parts.length - 1);
+  if (!common) return parts;
+  const odd = parts.filter((p) => p[1] !== common);
+  return [...odd, [odd.length ? "everyone else" : "everyone", common]];
+}
+
+const lineupLabel = (dir) => shorten(lineupParts(dir)).filter(([who]) => who)
+  .map(([who, model]) => esc(who) + (model && ` <b>${esc(model).replaceAll(", ", "</b>, <b>")}</b>`)).join(" · ");
+
+// what the filter box searches: the folder name, every role with its model, and the label as shown
+const lineupText = (dir) => [dir, ...lineupParts(dir).map((p) => p.join(" ")),
+  shorten(lineupParts(dir)).map((p) => p.join(" ")).join(" · ")].join("\n").toLowerCase();
 
 // "cluster/games/players-6/<lineup>/seed-0001.json" -> "cluster/games/players-6"
 const setOf = (path) => path.split("/").slice(0, -2).join("/");
 
-// "cluster/games/players-6" -> "cluster games · 6 players"
+const seedOf = (path) => +path.match(/seed-(\d+)/)[1];
+
+// "cluster/games/players-6" -> "6 players · cluster games"
 function setLabel(set) {
-  const parts = set.split("/"), n = parts.pop().replace("players-", "");
-  return `${parts.join(" ") || "games"} · ${n} players`;
+  const parts = set.split("/"), [, n, rest] = parts.pop().match(/players-(\d*)(.*)/);
+  return [`${n} players`, (parts.join(" ") + rest).replace(/-/g, " ").trim()].filter(Boolean).join(" · ");
 }
+
+let games = [];
 
 function renderList() {
   const q = $("#q").value.trim().toLowerCase(), size = $("#size").value, win = $("#winner").value;
   const groups = new Map();
   for (const g of games) {
     const [sz, lineup] = [setOf(g.path), g.path.split("/").at(-2)];
-    if (sz !== size || (win && g.winner !== win) || (q && !lineup.toLowerCase().includes(q))) continue;
+    if (sz !== size || (win && g.winner !== win) || (q && !lineupText(lineup).includes(q))) continue;
     if (!groups.has(lineup)) groups.set(lineup, []);
     groups.get(lineup).push(g);
   }
@@ -138,7 +164,7 @@ function renderList() {
     const town = gs.filter((g) => g.winner === "town").length;
     const open = gs.some((g) => g.path === current) ? " open" : "";
     const seeds = gs.map((g) => {
-      const seed = +g.path.match(/seed-(\d+)/)[1];
+      const seed = seedOf(g.path);
       const on = g.path === current ? " on" : "";
       return `<button class="seed ${g.winner}${on}" title="${esc(g.reason)}" data-path="${esc(g.path)}">${seed}</button>`;
     }).join("");
@@ -216,8 +242,8 @@ function renderGame(g, path) {
   const players = g.players.map((p) => `<div class="player c-${p.role}${died[p.name] ? " dead" : ""}">
     <b>${esc(p.name)}</b><small>${p.role} · ${esc(short(p.model))}</small>
     <small>${died[p.name] || "survived"}</small></div>`).join("");
-  $("#game").innerHTML = `<header><h1>${esc(g.game_id)}</h1>
-    <div class="meta">${esc(path)} · ${g.config.n_players} players · version ${esc(g.metadata.mafialab_version || "?")}</div></header>
+  $("#game").innerHTML = `<header><h1>${lineupLabel(path.split("/").at(-2))}</h1>
+    <div class="meta">${esc(setLabel(setOf(path)))} · seed ${seedOf(path)} · version ${esc(g.metadata.mafialab_version || "?")} · <a href="${esc(path)}">log file</a></div></header>
     <div class="banner ${g.outcome.winner}">${g.outcome.winner === "town" ? "Town" : "Mafia"} wins <span>· ${esc(g.outcome.reason)}</span></div>
     <div class="players">${players}</div>
     <div class="tools"><label><input type="checkbox" id="raw"${document.body.classList.contains("show-raw") ? " checked" : ""}> Show full model replies</label></div>
